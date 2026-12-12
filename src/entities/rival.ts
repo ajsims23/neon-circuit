@@ -18,6 +18,7 @@ export class Rival {
   base = 60;
   heading = 0;
   finishTime = 0;
+  pitch = 0;
   private phase: number;
 
   constructor(
@@ -34,6 +35,7 @@ export class Rival {
     this.speed = 0;
     this.finishTime = 0;
     this.heading = track.sample(u, lane, this.pos);
+    this.pitch = -Math.atan(track.slope[track.index(u)]);
   }
 
   /** Higher is further ahead; finished cars rank by finish time. */
@@ -69,6 +71,7 @@ export class Rival {
     this.phase += dt * 0.35;
     this.laneNow = clamp(this.lane + Math.sin(this.phase) * 2.2, -5.5, 5.5);
     this.heading = track.sample(this.u, this.laneNow, this.pos);
+    this.pitch = -Math.atan(track.slope[track.index(this.u)]);
     if (!this.finishTime && this.u >= LAPS * track.count) this.finishTime = raceTime;
   }
 }

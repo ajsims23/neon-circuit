@@ -1,110 +1,196 @@
 import {
   AdditiveBlending,
   BoxGeometry,
+  CatmullRomCurve3,
+  Color,
   ConeGeometry,
   CylinderGeometry,
+  DoubleSide,
+  ExtrudeGeometry,
   Group,
+  type Material,
   Mesh,
   MeshBasicMaterial,
-  MeshStandardMaterial,
+  MeshPhysicalMaterial,
   PlaneGeometry,
-  type Material,
+  Shape,
+  SphereGeometry,
+  TorusGeometry,
+  TubeGeometry,
+  Vector3,
   type BufferGeometry,
 } from 'three';
+import { dotTexture } from '../world/textures';
 
 export interface CarModel {
   group: Group;
-  flames: Mesh[];
+  /** Holds everything that pitches with the road; the group itself only yaws. */
+  body: Group;
+  thrusters: Mesh[];
   glow: Mesh;
+  wheels: Group[];
 }
 
-// Geometry is shared across all cars.
+const hdr = (c: number, k: number) => new Color(c).multiplyScalar(k);
+
+/** Side profile of the car (x = length, y = height). Low wedge nose, raised cockpit, cut tail. */
+function profile(): Shape {
+  const s = new Shape();
+  s.moveTo(-2.35, 0.32);
+  s.lineTo(-2.42, 0.78);
+  s.quadraticCurveTo(-2.2, 0.98, -1.5, 1.0);
+  s.quadraticCurveTo(-0.6, 1.32, 0.35, 1.22);
+  s.quadraticCurveTo(1.25, 1.0, 2.5, 0.55);
+  s.lineTo(2.55, 0.36);
+  s.quadraticCurveTo(2.3, 0.22, 1.6, 0.24);
+  s.lineTo(-1.6, 0.24);
+  s.quadraticCurveTo(-2.25, 0.24, -2.35, 0.32);
+  return s;
+}
+
+const SHAPE = profile();
+const BODY_W = 1.9;
+
+function bodyGeometry(): BufferGeometry {
+  const g = new ExtrudeGeometry(SHAPE, {
+    depth: BODY_W,
+    bevelEnabled: true,
+    bevelThickness: 0.12,
+    bevelSize: 0.08,
+    bevelSegments: 4,
+    curveSegments: 14,
+  });
+  g.translate(0, 0, -BODY_W / 2);
+  g.rotateY(-Math.PI / 2); // profile x -> world +z (forward), extrusion -> world x
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Glowing seam that traces the profile on one side of the car. */
+function seamGeometry(side: number): BufferGeometry {
+  const pts = SHAPE.getPoints(10).map((p) => new Vector3(side * (BODY_W / 2 + 0.13), p.y, p.x));
+  const curve = new CatmullRomCurve3(pts, true, 'catmullrom', 0.1);
+  return new TubeGeometry(curve, 160, 0.035, 6, true);
+}
+
 const G = {
-  body: new BoxGeometry(2.2, 0.5, 4.4),
-  cabin: new BoxGeometry(1.7, 0.48, 2),
-  hood: new BoxGeometry(1.9, 0.18, 1),
-  wing: new BoxGeometry(2.4, 0.08, 0.55),
-  strut: new BoxGeometry(0.1, 0.42, 0.3),
-  stripe: new BoxGeometry(2.24, 0.07, 4.44),
-  tail: new BoxGeometry(0.6, 0.15, 0.05),
-  head: new BoxGeometry(0.5, 0.12, 0.05),
-  wheel: new CylinderGeometry(0.42, 0.42, 0.36, 16).rotateZ(Math.PI / 2),
-  glow: new PlaneGeometry(3.4, 6).rotateX(-Math.PI / 2),
-  flame: new ConeGeometry(0.2, 1.4, 10).translate(0, 0.7, 0).rotateX(-Math.PI / 2),
+  body: bodyGeometry(),
+  seamL: seamGeometry(-1),
+  seamR: seamGeometry(1),
+  canopy: new SphereGeometry(1, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2),
+  spine: new BoxGeometry(0.08, 0.05, 3.6),
+  tail: new BoxGeometry(1.9, 0.07, 0.05),
+  head: new BoxGeometry(0.55, 0.05, 0.05),
+  tire: new CylinderGeometry(0.44, 0.44, 0.34, 28).rotateZ(Math.PI / 2),
+  rim: new TorusGeometry(0.38, 0.035, 8, 40).rotateY(Math.PI / 2),
+  hub: new CylinderGeometry(0.16, 0.16, 0.36, 12).rotateZ(Math.PI / 2),
+  glow: new PlaneGeometry(4.2, 7.4).rotateX(-Math.PI / 2),
+  thruster: new ConeGeometry(0.16, 1.6, 12).translate(0, 0.8, 0).rotateX(-Math.PI / 2),
 };
 
 const shared = {
-  dark: new MeshStandardMaterial({ color: 0x0c0c18, metalness: 0.8, roughness: 0.2 }),
-  tire: new MeshStandardMaterial({ color: 0x050508, roughness: 0.9 }),
-  tail: new MeshBasicMaterial({ color: 0xff1030 }),
-  head: new MeshBasicMaterial({ color: 0xffffff }),
-  flame: new MeshBasicMaterial({
-    color: 0x8af3ff,
-    transparent: true,
-    opacity: 0.85,
-    blending: AdditiveBlending,
-    depthWrite: false,
+  tire: new MeshPhysicalMaterial({ color: 0x050507, roughness: 0.75, metalness: 0.2 }),
+  hub: new MeshPhysicalMaterial({ color: 0x15161c, roughness: 0.25, metalness: 1 }),
+  glass: new MeshPhysicalMaterial({
+    color: 0x020208,
+    metalness: 0.3,
+    roughness: 0.04,
+    clearcoat: 1,
+    clearcoatRoughness: 0.02,
   }),
+  tail: new MeshBasicMaterial({ color: hdr(0xff1a2e, 4) }),
+  head: new MeshBasicMaterial({ color: hdr(0xffffff, 4) }),
 };
 
-/** Low-poly neon sports car. Local +Z is forward. `ghost` renders a translucent replay car. */
+/**
+ * Light-racer: a glossy obsidian body with clear-coat reflections, glowing seams and
+ * light-ring wheels in the driver's colour. Local +Z is forward.
+ * `ghost` builds a translucent hologram used for best-lap replays.
+ */
 export function createCar(color: number, ghost = false): CarModel {
   const group = new Group();
-  group.rotation.order = 'YXZ';
+  const body = new Group();
+  group.add(body);
 
+  const light = new MeshBasicMaterial({ color: hdr(color, ghost ? 1.2 : 3.2) });
   const paint: Material = ghost
-    ? new MeshBasicMaterial({ color, transparent: true, opacity: 0.28, depthWrite: false })
-    : new MeshStandardMaterial({
-        color,
-        metalness: 0.55,
-        roughness: 0.3,
-        emissive: color,
-        emissiveIntensity: 0.14,
+    ? new MeshBasicMaterial({
+        color: hdr(color, 0.6),
+        transparent: true,
+        opacity: 0.22,
+        depthWrite: false,
+        blending: AdditiveBlending,
+      })
+    : new MeshPhysicalMaterial({
+        color: 0x07080c,
+        metalness: 0.9,
+        roughness: 0.22,
+        clearcoat: 1,
+        clearcoatRoughness: 0.06,
+        envMapIntensity: 0.5,
       });
-  const dark = ghost ? paint : shared.dark;
-  const tire = ghost ? paint : shared.tire;
 
-  const add = (geo: BufferGeometry, mat: Material, x: number, y: number, z: number) => {
+  const add = (parent: Group, geo: BufferGeometry, mat: Material, x = 0, y = 0, z = 0) => {
     const m = new Mesh(geo, mat);
     m.position.set(x, y, z);
-    group.add(m);
+    parent.add(m);
     return m;
   };
 
-  add(G.body, paint, 0, 0.62, 0);
-  add(G.cabin, dark, 0, 1.1, -0.35);
-  add(G.hood, paint, 0, 0.92, 1.5);
-  add(G.wing, paint, 0, 1.34, -2);
-  add(G.strut, dark, 0.8, 1.1, -2);
-  add(G.strut, dark, -0.8, 1.1, -2);
-  add(
-    G.stripe,
-    new MeshBasicMaterial({ color, transparent: ghost, opacity: ghost ? 0.5 : 1 }),
-    0,
-    0.42,
-    0,
-  );
-  for (const x of [-1.08, 1.08]) for (const z of [-1.4, 1.45]) add(G.wheel, tire, x, 0.42, z);
+  add(body, G.body, paint);
+  add(body, G.seamL, light);
+  add(body, G.seamR, light);
+  add(body, G.spine, light, 0, 1.33, -0.4).rotation.x = 0.04;
   if (!ghost) {
-    for (const x of [-0.7, 0.7]) {
-      add(G.tail, shared.tail, x, 0.76, -2.21);
-      add(G.head, shared.head, x, 0.72, 2.21);
-    }
+    const canopy = add(body, G.canopy, shared.glass, 0, 0.98, -0.35);
+    canopy.scale.set(0.72, 0.42, 1.35);
+    add(body, G.tail, shared.tail, 0, 0.62, -2.5);
+    add(body, G.head, shared.head, 0.55, 0.5, 2.6);
+    add(body, G.head, shared.head, -0.55, 0.5, 2.6);
   }
 
+  const wheels: Group[] = [];
+  for (const x of [-1.02, 1.02])
+    for (const z of [-1.55, 1.6]) {
+      const w = new Group();
+      w.position.set(x, 0.44, z);
+      if (!ghost) {
+        add(w, G.tire, shared.tire);
+        add(w, G.hub, shared.hub);
+      }
+      const rim = add(w, G.rim, light);
+      rim.position.x = Math.sign(x) * 0.18;
+      body.add(w);
+      wheels.push(w);
+    }
+
   const glow = add(
+    body,
     G.glow,
     new MeshBasicMaterial({
-      color,
+      map: dotTexture(),
+      color: color,
       transparent: true,
-      opacity: ghost ? 0.12 : 0.4,
+      opacity: ghost ? 0.1 : 0.35,
       blending: AdditiveBlending,
       depthWrite: false,
+      side: DoubleSide,
     }),
     0,
-    0.07,
+    0.06,
     0,
   );
-  const flames = ghost ? [] : [-0.5, 0.5].map((x) => add(G.flame, shared.flame, x, 0.55, -2.2));
-  return { group, flames, glow };
+
+  const thrusterMat = new MeshBasicMaterial({
+    color: hdr(color, 2.5),
+    transparent: true,
+    opacity: 0.9,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  const thrusters = ghost
+    ? []
+    : [-0.5, 0.5].map((x) => add(body, G.thruster, thrusterMat, x, 0.6, -2.5));
+
+  return { group, body, thrusters, glow, wheels };
 }

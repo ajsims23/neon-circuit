@@ -39,45 +39,22 @@ export class Hud {
   private flashEl = $('hud-flash');
   private countdownEl = $('countdown');
   private mapCtx: CanvasRenderingContext2D;
-  private mapBg: HTMLCanvasElement;
+  private mapBg = document.createElement('canvas');
   private cache = new Map<HTMLElement, string>();
   private flashLeft = 0;
-  private toMap: (x: number, z: number) => [number, number];
+  private toMap: (x: number, z: number) => [number, number] = () => [0, 0];
 
-  constructor(track: Track) {
+  constructor() {
     $('hud-laps').textContent = `/${LAPS}`;
-    const map = $<HTMLCanvasElement>('hud-map');
-    this.mapCtx = map.getContext('2d')!;
-    const b = track.bounds();
-    const scale = 200 / Math.max(b.maxX - b.minX, b.maxZ - b.minZ);
-    const cx = (b.minX + b.maxX) / 2;
-    const cz = (b.minZ + b.maxZ) / 2;
-    this.toMap = (x, z) => [(x - cx) * scale + 120, (z - cz) * scale + 120];
-
-    this.mapBg = document.createElement('canvas');
+    this.mapCtx = $<HTMLCanvasElement>('hud-map').getContext('2d')!;
     this.mapBg.width = this.mapBg.height = 240;
-    const g = this.mapBg.getContext('2d')!;
-    g.lineJoin = 'round';
-    const path = () => {
-      g.beginPath();
-      track.points.forEach((p, i) => {
-        const [x, y] = this.toMap(p.x, p.z);
-        if (i) g.lineTo(x, y);
-        else g.moveTo(x, y);
-      });
-      g.closePath();
-    };
-    path();
-    g.strokeStyle = 'rgba(255,255,255,.18)';
-    g.lineWidth = 12;
-    g.stroke();
-    path();
-    g.strokeStyle = '#ff2bd6';
-    g.lineWidth = 3;
-    g.stroke();
-    const [sx, sy] = this.toMap(track.points[0].x, track.points[0].z);
-    g.fillStyle = '#fff';
-    g.fillRect(sx - 5, sy - 5, 10, 10);
+  }
+
+  /** Rebuilds the minimap and labels for a new circuit. */
+  setTrack(track: Track): void {
+    $('hud-track').textContent = track.def.name;
+    this.toMap = mapTransform(track, 240, 240, 20);
+    drawTrack(this.mapBg, track, this.toMap, hex(track.def.theme.primary));
   }
 
   private text(el: HTMLElement, v: string): void {
@@ -143,4 +120,53 @@ export class Hud {
       if (this.flashLeft <= 0) this.flashEl.classList.remove('is-on');
     }
   }
+}
+
+/** Maps world XZ to canvas pixels, fitting the track inside the given box with padding. */
+export function mapTransform(
+  track: Track,
+  w: number,
+  h: number,
+  pad: number,
+): (x: number, z: number) => [number, number] {
+  const b = track.bounds();
+  const scale = Math.min((w - pad * 2) / (b.maxX - b.minX), (h - pad * 2) / (b.maxZ - b.minZ));
+  const cx = (b.minX + b.maxX) / 2;
+  const cz = (b.minZ + b.maxZ) / 2;
+  return (x, z) => [(x - cx) * scale + w / 2, (z - cz) * scale + h / 2];
+}
+
+/** Draws a glowing track outline with a start marker. */
+export function drawTrack(
+  canvas: HTMLCanvasElement,
+  track: Track,
+  toMap: (x: number, z: number) => [number, number],
+  color: string,
+): void {
+  const g = canvas.getContext('2d')!;
+  g.clearRect(0, 0, canvas.width, canvas.height);
+  g.lineJoin = 'round';
+  const path = () => {
+    g.beginPath();
+    track.points.forEach((p, i) => {
+      const [x, y] = toMap(p.x, p.z);
+      if (i) g.lineTo(x, y);
+      else g.moveTo(x, y);
+    });
+    g.closePath();
+  };
+  path();
+  g.strokeStyle = 'rgba(255,255,255,.12)';
+  g.lineWidth = 12;
+  g.stroke();
+  path();
+  g.shadowColor = color;
+  g.shadowBlur = 10;
+  g.strokeStyle = color;
+  g.lineWidth = 3;
+  g.stroke();
+  g.shadowBlur = 0;
+  const [sx, sy] = toMap(track.points[0].x, track.points[0].z);
+  g.fillStyle = '#fff';
+  g.fillRect(sx - 5, sy - 5, 10, 10);
 }

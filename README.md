@@ -1,24 +1,25 @@
 # Neon Circuit
 
-A synthwave 3D arcade racer that runs in the browser on desktop and mobile. Race three AI rivals over three laps of a neon city circuit, drift to charge your boost, and chase your own ghost lap.
+A Tron-inspired light-racing championship that runs in the browser on desktop and mobile. Race three AI rivals across six futuristic worlds, drift to charge your boost, leave a wall of light behind you, and post your times to a global leaderboard.
 
 **Play:** https://ajsims23.github.io/neon-circuit/
 
-![Racing through the start gantry](docs/screenshot-race.png)
+![Racing out of the start gantry on Grid Zero](docs/screenshot-race.png)
 
 ## Features
 
-- **Real-time 3D** with Three.js: HDR bloom post-processing, MSAA, fog, a procedurally generated city of instanced buildings, wireframe mountains and a striped synthwave sun.
-- **Arcade physics** with a slip-angle model: the nose and the direction of travel separate, so cars slide, drift and recover.
-- **Boost and drift economy**: boost drains while held; holding drift through a corner recharges it.
-- **AI rivals** that brake for corners using track curvature, weave between lanes, avoid running into each other and rubber-band to keep races close. Three difficulty levels.
-- **Ghost lap**: your fastest flying lap is recorded at 20 Hz and replayed as a translucent car on later runs.
-- **Full HUD**: position, lap, race timer, best lap, speedometer, boost meter, live minimap.
-- **Every input**: keyboard, touch controls with auto-throttle on phones, and gamepads (Xbox/PlayStation layout).
-- **Graphics presets** (Low, Medium, High) switchable mid-race; mobile defaults to Medium.
-- **Synthesised audio**: engine with simulated gear changes, countdown beeps and wall impacts, with no audio files to load.
-- **Pause menu**, auto-pause when the tab is hidden, settings and records saved locally.
-- **Installable** as a fullscreen web app (web manifest).
+- **Six worlds, one championship.** Grid Zero, Helix Run, Abyss Loop, Solar Rift, Cryo Lattice and Crimson Core, each with its own palette, layout and elevation. A six-round season awards F1-style points (25/18/15/12), with standings that save between sessions.
+- **Global leaderboard** (Supabase) for fastest lap and fastest race on every circuit, one entry per driver.
+- **HDR rendering:** ACES tone mapping, bloom, MSAA, image-based reflections from a per-world neon environment map, clear-coat car paint and a lens pass with boost radial blur, chromatic fringing, vignette and grain.
+- **Tron light walls** that trail every car, sparks on barrier contact, rising data particles, scrolling energy barriers and a colossal ring in every sky.
+- **Arcade physics** with a slip-angle model. Holding drift through a corner recharges boost.
+- **AI rivals** that read corner curvature, weave between lanes, avoid each other and keep races close. Three difficulty levels.
+- **Ghost lap:** your fastest flying lap on each circuit replays as a hologram car.
+- **Every input:** keyboard, touch with auto-throttle on phones, and gamepads.
+- **Graphics presets** (Low, Medium, Ultra) switchable mid-race; phones default to Medium.
+- **Synthesised audio** for the engine, countdown and impacts, with no audio files.
+
+![Championship standings](docs/screenshot-season.png)
 
 ## Controls
 
@@ -48,7 +49,9 @@ npm run preview   # serve the production build
 ```
 src/
   config.ts            all gameplay tuning in one place
-  game.ts              scene setup, race state machine, frame loop
+  leaderboard.config.ts  Supabase URL + publishable key
+  game.ts              scene setup, race and season state machine, frame loop
+  world/tracks.ts      the six circuits: layout, elevation and colour theme
   core/math.ts         angle, timing and seeded-random helpers
   world/track.ts       closed Catmull-Rom racing line, arc-length sampled
   world/scenery.ts     sky, sun, mountains, road ribbons, barriers, city
@@ -56,13 +59,17 @@ src/
   entities/player.ts   player car physics (pure, unit-tested)
   entities/rival.ts    AI driver
   entities/carModel.ts low-poly car meshes
-  render/              renderer + bloom pipeline, chase camera, speed lines
-  systems/             input, audio, ghost recording, local storage
+  render/              HDR pipeline, lens shader, light trails, sparks, chase camera
+  systems/             input, audio, ghost laps, season points, leaderboard, storage
   ui/                  HUD, minimap, menus
 tests/                 Vitest suites
 ```
 
 The physics, track and AI modules have no DOM dependencies, so they run headless in the tests.
+
+## Leaderboard setup
+
+The online leaderboard uses a Supabase table with row-level security that allows anyone to read and insert scores. Put the project URL and publishable key in `src/leaderboard.config.ts`. With those left empty the game runs fully offline and keeps records on the device.
 
 ## Deployment
 
@@ -72,7 +79,7 @@ To enable it on a fresh fork: **Settings → Pages → Build and deployment → 
 
 ## Tech
 
-TypeScript (strict) · Three.js r187 · Vite · Vitest · GitHub Actions · GitHub Pages
+TypeScript (strict) · Three.js r187 · Vite · Vitest · Supabase · GitHub Actions · GitHub Pages
 
 ## License
 

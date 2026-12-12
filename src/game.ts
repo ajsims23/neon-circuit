@@ -1,69 +1,74 @@
-import { DirectionalLight, HemisphereLight, PerspectiveCamera, Scene } from 'three';
-import {
-  DIFFICULTY,
-  GRID,
-  KMH_PER_UNIT,
-  LAPS,
-  QUALITY,
-  RACERS,
-  TRACK_ID,
-  TRACK_RADII,
-  TRACK_SAMPLES,
-  TRACK_X_STRETCH,
-} from './config';
+import { PerspectiveCamera, Scene, Vector3 } from 'three';
+import { DIFFICULTY, GRID, KMH_PER_UNIT, LAPS, PLAYER, QUALITY, RACERS } from './config';
+import { formatTime } from './core/math';
 import { createCar, type CarModel } from './entities/carModel';
 import { IDLE_INPUT, PlayerCar } from './entities/player';
 import { Rival } from './entities/rival';
 import { CameraRig } from './render/cameraRig';
+import { LightTrail, Sparks } from './render/effects';
 import { Renderer } from './render/renderer';
 import { SpeedLines } from './render/speedLines';
 import { AudioEngine } from './systems/audio';
 import { GhostRecorder, ghostPose, type GhostLap, type Pose } from './systems/ghost';
 import { Input } from './systems/input';
+import { leaderboardOnline, submitScore } from './systems/leaderboard';
+import { award, isComplete, newSeason, type SeasonState } from './systems/season';
 import {
-  loadBestLap,
   loadGhost,
+  loadRecords,
+  loadSeason,
   loadSettings,
-  saveBestLap,
   saveGhost,
+  saveRecords,
+  saveSeason,
   saveSettings,
+  type Records,
   type Settings,
 } from './systems/storage';
 import { Hud, type MapDot } from './ui/hud';
 import { Screens, type Standing } from './ui/screens';
-import { formatTime } from './core/math';
 import { World } from './world/scenery';
 import { Track } from './world/track';
+import { TRACKS } from './world/tracks';
+import { css } from './world/textures';
 
 type State = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
+type Mode = 'season' | 'quick';
 
 const COUNTDOWN = 3;
-const RESULTS_DELAY = 1.6;
+const RESULTS_DELAY = 1.8;
 const CAR_RADIUS = 3.3;
 
 /** Owns the scene, the race state machine and the frame loop. */
 export class Game {
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(64, 1, 0.5, 5000);
-  private readonly track = new Track(TRACK_RADII, TRACK_SAMPLES, TRACK_X_STRETCH);
+  private readonly tracks = TRACKS.map((d) => new Track(d));
   private readonly settings: Settings;
   private readonly renderer: Renderer;
-  private readonly world: World;
   private readonly rig: CameraRig;
   private readonly speedLines: SpeedLines;
+  private readonly sparks: Sparks;
   private readonly input: Input;
   private readonly audio = new AudioEngine();
-  private readonly hud: Hud;
+  private readonly hud = new Hud();
   private readonly screens: Screens;
+
+  private trackIndex = 0;
+  private track: Track;
+  private world: World | null = null;
+  private records: Records;
+  private ghost: GhostLap | null;
+  private season: SeasonState = loadSeason();
+  private mode: Mode = 'quick';
 
   private readonly player: PlayerCar;
   private readonly playerCar: CarModel;
   private readonly rivals: Rival[];
   private readonly rivalCars: CarModel[];
+  private readonly trails: LightTrail[];
   private readonly ghostCar: CarModel;
   private readonly recorder = new GhostRecorder();
-  private ghost: GhostLap | null = loadGhost();
-  private bestLap = loadBestLap();
 
   private state: State = 'menu';
   private pausedFrom: State = 'racing';
@@ -74,11 +79,14 @@ export class Game {
   private lapStart = 0;
   private finishTime = 0;
   private finishedFor = 0;
-  private newBest = false;
+  private newBestLap = false;
   private boostVis = 0;
   private thudCooldown = 0;
   private lastFrame = 0;
-  private readonly pose: Pose = { x: 0, z: 0, h: 0 };
+  private clock = 0;
+  private readonly pose: Pose = { x: 0, y: 0, z: 0, h: 0 };
+  private readonly tmp = new Vector3();
+  private readonly tmp2 = new Vector3();
 
   constructor(canvas: HTMLCanvasElement) {
     this.input = new Input(document.getElementById('touch')!);
@@ -88,46 +96,82 @@ export class Game {
       difficulty: 'normal',
       muted: false,
       ghost: true,
+      name: '',
     });
 
     this.scene.add(this.camera);
     this.renderer = new Renderer(canvas, this.scene, this.camera, this.settings.quality);
-    this.scene.add(new HemisphereLight(0xb08cff, 0x200040, 2.2));
-    const sun = new DirectionalLight(0xff9adf, 2);
-    sun.position.set(-200, 300, -400);
-    this.scene.add(sun);
-    this.world = new World(this.scene, this.track, QUALITY[this.settings.quality].buildings);
-
     this.rig = new CameraRig(this.camera);
     this.speedLines = new SpeedLines(this.camera);
-    this.hud = new Hud(this.track);
-    this.screens = new Screens(this.settings);
+    this.sparks = new Sparks(this.scene);
+    this.screens = new Screens(this.settings, this.tracks);
 
+    this.track = this.tracks[0];
+    this.records = loadRecords(this.track.def.id);
+    this.ghost = loadGhost(this.track.def.id);
     this.player = new PlayerCar(this.track);
     this.playerCar = createCar(RACERS[0].color);
     this.rivals = [1, 2, 3].map((id) => new Rival(id, id * 0.37));
     this.rivalCars = this.rivals.map((r) => createCar(RACERS[r.id].color));
-    this.ghostCar = createCar(0xbff8ff, true);
+    this.trails = RACERS.map((r) => new LightTrail(r.color));
+    this.ghostCar = createCar(0xdffcff, true);
     this.ghostCar.group.visible = false;
     for (const c of [this.playerCar, ...this.rivalCars, this.ghostCar]) this.scene.add(c.group);
+    for (const t of this.trails) this.scene.add(t.mesh);
 
     this.audio.setMuted(this.settings.muted);
     this.wire();
-    this.resetRace();
-    this.screens.setBest(this.bestLap);
+    this.loadTrack(this.season.round < this.tracks.length ? this.season.round : 0);
     this.screens.ready(this.input.isTouch);
+    this.screens.setSeasonButton(this.season);
+    this.refreshTrackList();
     this.screens.show('menu');
   }
 
   private wire(): void {
-    this.screens.onStart = () => this.startRace();
-    this.screens.onRestart = () => this.startRace();
-    this.screens.onResume = () => this.resume();
-    this.screens.onQuit = () => this.toMenu();
-    this.screens.onSettings = (s) => {
-      if (s.quality !== this.renderer.quality) this.renderer.setQuality(s.quality);
-      this.audio.setMuted(s.muted);
-      saveSettings(s);
+    const s = this.screens;
+    s.onSeason = () => {
+      s.renderSeason(this.season);
+      s.show('season');
+      if (!isComplete(this.season)) this.loadTrack(this.season.round);
+    };
+    s.onSeasonRace = () => {
+      this.mode = 'season';
+      this.loadTrack(this.season.round);
+      this.startRace();
+    };
+    s.onSeasonReset = () => {
+      this.season = newSeason();
+      saveSeason(this.season);
+      this.screens.setSeasonButton(this.season);
+      this.loadTrack(0);
+      s.renderSeason(this.season);
+    };
+    s.onQuick = (i) => {
+      this.mode = 'quick';
+      this.loadTrack(i);
+      this.startRace();
+    };
+    s.onRestart = () => this.startRace();
+    s.onResume = () => this.resume();
+    s.onQuit = () => this.toMenu();
+    s.onNext = () => {
+      if (this.mode === 'season') {
+        this.toMenu(false);
+        s.renderSeason(this.season);
+        s.show('season');
+        if (!isComplete(this.season)) this.loadTrack(this.season.round);
+      } else {
+        this.startRace();
+      }
+    };
+    s.onSettings = (st) => {
+      if (st.quality !== this.renderer.quality) {
+        this.renderer.setQuality(st.quality);
+        this.loadTrack(this.trackIndex, true);
+      }
+      this.audio.setMuted(st.muted);
+      saveSettings(st);
     };
     this.input.onPause = () => {
       if (this.state === 'racing' || this.state === 'countdown') this.pause();
@@ -135,7 +179,8 @@ export class Game {
     };
     this.input.onConfirm = () => {
       if (this.state === 'paused') this.resume();
-      else if (this.screens.isOpen('menu') || this.screens.isOpen('results')) this.startRace();
+      else if (s.isOpen('results')) s.onNext();
+      else if (s.isOpen('season') && !isComplete(this.season)) s.onSeasonRace();
     };
     document.getElementById('hud-pause')!.addEventListener('click', () => this.pause());
     document.addEventListener('visibilitychange', () => {
@@ -149,13 +194,43 @@ export class Game {
       requestAnimationFrame(loop);
       const dt = Math.min(0.05, Math.max(0, (now - this.lastFrame) / 1000));
       this.lastFrame = now;
+      this.clock += dt;
       this.update(dt);
+      this.renderer.setFrame(this.boostVis, this.clock);
       this.renderer.render();
     };
     requestAnimationFrame(loop);
   }
 
-  // ---- state transitions -------------------------------------------------
+  // ---- tracks -------------------------------------------------------------------
+
+  /** Builds the world for a circuit (no-op if it's already loaded unless forced). */
+  private loadTrack(index: number, force = false): void {
+    if (index === this.trackIndex && this.world && !force) return;
+    this.world?.dispose();
+    this.trackIndex = index;
+    this.track = this.tracks[index];
+    this.world = new World(
+      this.scene,
+      this.track,
+      this.renderer.gl,
+      QUALITY[this.settings.quality].city,
+    );
+    this.records = loadRecords(this.track.def.id);
+    this.ghost = loadGhost(this.track.def.id);
+    this.player.setTrack(this.track);
+    this.hud.setTrack(this.track);
+    const root = document.documentElement.style;
+    root.setProperty('--accent', css(this.track.def.theme.primary));
+    root.setProperty('--accent2', css(this.track.def.theme.secondary));
+    this.resetRace();
+  }
+
+  private refreshTrackList(): void {
+    this.screens.renderTracks(this.tracks.map((t) => loadRecords(t.def.id)));
+  }
+
+  // ---- state transitions -----------------------------------------------------
 
   private resetRace(): void {
     this.rivals.forEach((r, i) => r.reset(this.track, GRID[i][0], GRID[i][1], GRID[i][2]));
@@ -163,9 +238,10 @@ export class Game {
     this.player.reset(slot[0], slot[1]);
     this.raceTime = this.lapStart = this.finishTime = this.finishedFor = 0;
     this.laps = [];
-    this.newBest = false;
+    this.newBestLap = false;
     this.recorder.start();
     this.rig.snap(this.player.heading);
+    for (const t of this.trails) t.reset();
     this.syncModels(0);
   }
 
@@ -195,16 +271,17 @@ export class Game {
     this.audio.unlock();
   }
 
-  private toMenu(): void {
+  private toMenu(show = true): void {
     this.state = 'menu';
     this.resetRace();
     this.hud.visible = false;
     document.body.classList.remove('is-racing');
-    this.screens.setBest(this.bestLap);
-    this.screens.show('menu');
+    this.screens.setSeasonButton(this.season);
+    this.refreshTrackList();
+    if (show) this.screens.show('menu');
   }
 
-  // ---- simulation --------------------------------------------------------
+  // ---- simulation ----------------------------------------------------------
 
   private update(dt: number): void {
     const input = this.input.read();
@@ -246,6 +323,7 @@ export class Game {
       if (this.finishedFor > RESULTS_DELAY && !this.screens.isOpen('results')) this.showResults();
     }
 
+    this.sparks.update(dt);
     this.syncModels(dt);
     this.updateCamera(dt);
     this.updateHud(dt);
@@ -261,13 +339,17 @@ export class Game {
 
   private handleWalls(dt: number): void {
     this.thudCooldown -= dt;
-    const hit = this.player.wallHit;
-    if (hit > 0) {
-      this.rig.addShake(hit * 0.15);
-      if (this.thudCooldown <= 0 && hit > 0.25) {
-        this.audio.thud(hit);
-        this.thudCooldown = 0.3;
-      }
+    const p = this.player;
+    if (p.wallHit <= 0) return;
+    this.rig.addShake(p.wallHit * 0.15);
+    const n = this.track.normals[p.idx];
+    this.tmp.set(p.pos.x + n.x * p.wallSide * 1.1, p.pos.y, p.pos.z + n.z * p.wallSide * 1.1);
+    this.tmp2.set(-n.x * p.wallSide, 0, -n.z * p.wallSide);
+    const fwd = new Vector3(Math.sin(p.velHeading), 0, Math.cos(p.velHeading));
+    this.sparks.emit(this.tmp, this.tmp2, fwd, Math.abs(p.speed), Math.ceil(3 + p.wallHit * 8));
+    if (this.thudCooldown <= 0 && p.wallHit > 0.25) {
+      this.audio.thud(p.wallHit);
+      this.thudCooldown = 0.3;
     }
   }
 
@@ -284,6 +366,9 @@ export class Game {
         p.speed *= 0.985;
         r.speed *= 0.97;
         this.rig.addShake(0.08);
+        this.tmp.set((p.pos.x + r.pos.x) / 2, p.pos.y, (p.pos.z + r.pos.z) / 2);
+        this.tmp2.set(dx / d, 0, dz / d);
+        this.sparks.emit(this.tmp, this.tmp2, this.tmp2, 6, 4);
       }
     }
   }
@@ -291,20 +376,22 @@ export class Game {
   private trackLaps(): void {
     const p = this.player;
     const lapTime = this.raceTime - this.lapStart;
-    this.recorder.record(lapTime, p.pos.x, p.pos.z, p.heading);
+    this.recorder.record(lapTime, p.pos.x, p.pos.y, p.pos.z, p.heading);
     if (p.progress < (this.laps.length + 1) * this.track.count) return;
 
     this.laps.push(lapTime);
     this.lapStart = this.raceTime;
     let best = false;
-    if (!this.bestLap || lapTime < this.bestLap) {
-      this.bestLap = lapTime;
-      this.newBest = best = true;
-      saveBestLap(lapTime);
+    // A lap can't beat driving the whole circuit at boost speed: anything faster is a glitch.
+    const plausible = lapTime > this.track.minLapSeconds(PLAYER.boostSpeed);
+    if (plausible && (!this.records.lap || lapTime < this.records.lap)) {
+      this.records.lap = lapTime;
+      this.newBestLap = best = true;
+      saveRecords(this.track.def.id, this.records);
     }
     // Only flying laps (2+) become ghosts: lap 1 starts from a standstill behind the line.
-    if (this.laps.length > 1 && (!this.ghost || lapTime < this.ghost.time)) {
-      this.ghost = this.recorder.finish(TRACK_ID, lapTime);
+    if (plausible && this.laps.length > 1 && (!this.ghost || lapTime < this.ghost.time)) {
+      this.ghost = this.recorder.finish(this.track.def.id, lapTime);
       saveGhost(this.ghost);
     }
     this.recorder.start();
@@ -317,7 +404,7 @@ export class Game {
       this.audio.beep(660, 0.5);
     } else {
       const label = this.laps.length === LAPS - 1 ? 'Final lap' : `Lap ${this.laps.length + 1}`;
-      this.hud.flash(`${label} · ${best ? 'best ' : ''}${formatTime(lapTime)}`);
+      this.hud.flash(`${label} · ${best ? 'record ' : ''}${formatTime(lapTime)}`);
       this.audio.beep(700, 0.2);
     }
   }
@@ -334,42 +421,95 @@ export class Game {
         estimated: !r.finishTime,
       })),
     ].sort((a, b) => a.time - b.time);
+
+    let newBestRace = false;
+    if (!this.records.race || this.finishTime < this.records.race) {
+      this.records.race = this.finishTime;
+      newBestRace = true;
+      saveRecords(this.track.def.id, this.records);
+    }
+
+    let season: { state: SeasonState; earned: number[] } | undefined;
+    if (this.mode === 'season' && this.season.round === this.trackIndex) {
+      const earned = award(
+        this.season,
+        standings.map((s) => s.racer),
+      );
+      saveSeason(this.season);
+      season = { state: this.season, earned };
+    }
+
     this.screens.results({
+      track: this.track,
       standings,
       total: this.finishTime,
       laps: this.laps,
-      newBest: this.newBest,
+      newBestLap: this.newBestLap,
+      newBestRace,
+      season,
     });
     this.screens.show('results');
     this.hud.visible = false;
     document.body.classList.remove('is-racing');
+    void this.postScores();
   }
 
-  // ---- presentation ------------------------------------------------------
+  private async postScores(): Promise<void> {
+    if (!leaderboardOnline()) return;
+    const name = this.settings.name;
+    const id = this.track.def.id;
+    const bestLap = Math.min(...this.laps);
+    try {
+      await submitScore(id, 'race', this.finishTime, name);
+      if (bestLap > this.track.minLapSeconds(PLAYER.boostSpeed))
+        await submitScore(id, 'lap', bestLap, name);
+      this.screens.setOnlineStatus(`Times posted to the global leaderboard as ${name}.`, 'ok');
+    } catch (e) {
+      this.screens.setOnlineStatus(
+        e instanceof Error && e.message.includes('name')
+          ? 'Set a driver name in the main menu to post your times.'
+          : 'Could not post to the leaderboard. Your times are saved on this device.',
+        'warn',
+      );
+    }
+  }
+
+  // ---- presentation ------------------------------------------------------------
 
   private syncModels(dt: number): void {
     const p = this.player;
     const g = this.playerCar.group;
     g.position.copy(p.pos);
     g.rotation.y = p.heading;
-    g.rotation.z = -p.steer * 0.07 * Math.min(1, Math.abs(p.speed) / 60);
+    this.playerCar.body.rotation.x = p.pitch;
+    this.playerCar.body.rotation.z = -p.steer * 0.06 * Math.min(1, Math.abs(p.speed) / 60);
+    this.spinWheels(this.playerCar, p.speed, dt);
 
-    const flame = p.boosting
-      ? 1.1 + Math.random() * 0.6
-      : p.speed > 3 && this.state === 'racing'
-        ? 0.3 + Math.random() * 0.15
+    const live = this.state === 'racing';
+    const thrust = p.boosting
+      ? 1.2 + Math.random() * 0.6
+      : live && p.speed > 3
+        ? 0.35 + Math.random() * 0.15
         : 0.001;
-    for (const f of this.playerCar.flames)
-      f.scale.set(p.boosting ? 1.3 : 1, p.boosting ? 1.3 : 1, flame);
-    const glowMat = this.playerCar.glow.material as { opacity: number };
-    glowMat.opacity = 0.35 + Math.sin(performance.now() / 250) * 0.08 + (p.boosting ? 0.2 : 0);
+    for (const f of this.playerCar.thrusters)
+      f.scale.set(p.boosting ? 1.4 : 1, p.boosting ? 1.4 : 1, thrust);
+    (this.playerCar.glow.material as { opacity: number }).opacity =
+      0.32 + Math.sin(this.clock * 4) * 0.06 + (p.boosting ? 0.2 : 0);
+
+    const trails = QUALITY[this.settings.quality].trails && this.state !== 'menu';
+    this.trailHead(p.pos, p.heading, this.tmp);
+    this.trails[0].update(this.tmp, trails && this.raceTime > 0);
 
     this.rivals.forEach((r, i) => {
       const m = this.rivalCars[i];
       m.group.position.copy(r.pos);
       m.group.rotation.y = r.heading;
+      m.body.rotation.x = r.pitch;
+      this.spinWheels(m, r.speed, dt);
       const s = r.speed > 3 ? 0.3 + Math.random() * 0.15 : 0.001;
-      for (const f of m.flames) f.scale.set(1, 1, s);
+      for (const f of m.thrusters) f.scale.set(1, 1, s);
+      this.trailHead(r.pos, r.heading, this.tmp);
+      this.trails[i + 1].update(this.tmp, trails && this.raceTime > 0);
     });
 
     const showGhost =
@@ -380,14 +520,22 @@ export class Game {
       ghostPose(this.ghost, this.raceTime - this.lapStart, this.pose) !== null;
     this.ghostCar.group.visible = showGhost;
     if (showGhost) {
-      this.ghostCar.group.position.set(this.pose.x, 0, this.pose.z);
+      this.ghostCar.group.position.set(this.pose.x, this.pose.y, this.pose.z);
       this.ghostCar.group.rotation.y = this.pose.h;
     }
 
     this.boostVis +=
-      ((p.boosting ? 1 : p.speed > 62 ? 0.3 : 0) - this.boostVis) * Math.min(1, dt * 4);
+      ((p.boosting ? 1 : p.speed > 62 ? 0.25 : 0) - this.boostVis) * Math.min(1, dt * 4);
     this.speedLines.update(dt, p.speed, this.boostVis);
-    this.renderer.setBloom(0.85 + this.boostVis * 0.35);
+  }
+
+  private trailHead(pos: Vector3, heading: number, out: Vector3): void {
+    out.set(pos.x - Math.sin(heading) * 2.5, pos.y, pos.z - Math.cos(heading) * 2.5);
+  }
+
+  private spinWheels(car: CarModel, speed: number, dt: number): void {
+    const spin = (speed / 0.44) * dt;
+    for (const w of car.wheels) w.rotation.x += spin;
   }
 
   private updateCamera(dt: number): void {
@@ -395,8 +543,9 @@ export class Game {
     const orbit =
       this.state === 'menu' || (this.state === 'finished' && this.finishedFor > RESULTS_DELAY);
     if (orbit) this.rig.orbit(dt, this.playerCar.group.position);
-    else this.rig.chase(dt, this.playerCar.group.position, p.heading, p.speed, this.boostVis);
-    this.world.follow(this.camera.position);
+    else
+      this.rig.chase(dt, this.playerCar.group.position, p.heading, p.speed, this.boostVis, p.steer);
+    this.world?.update(dt, this.camera.position);
   }
 
   private updateHud(dt: number): void {
@@ -408,7 +557,7 @@ export class Game {
     this.hud.update({
       lap: Math.min(LAPS, this.laps.length + 1),
       time: this.state === 'countdown' ? 0 : this.finishTime || this.raceTime,
-      best: this.bestLap,
+      best: this.records.lap,
       rank,
       speedKmh: Math.abs(p.speed) * KMH_PER_UNIT,
       boost: p.boost,

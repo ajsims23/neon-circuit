@@ -6,6 +6,7 @@ export class CameraRig {
   private heading = 0;
   private orbitAngle = 0;
   private shake = 0;
+  private roll = 0;
   private target = new Vector3();
 
   constructor(private camera: PerspectiveCamera) {}
@@ -22,7 +23,7 @@ export class CameraRig {
     this.shake = Math.min(0.6, this.shake + amount);
   }
 
-  chase(dt: number, pos: Vector3, heading: number, speed: number, boost: number): void {
+  chase(dt: number, pos: Vector3, heading: number, speed: number, boost: number, steer = 0): void {
     const cam = this.camera;
     this.heading += wrapAngle(heading - this.heading) * Math.min(1, dt * 6);
     const fx = Math.sin(this.heading);
@@ -36,6 +37,9 @@ export class CameraRig {
       this.shake = Math.max(0, this.shake - dt * 2);
     }
     cam.lookAt(pos.x + fx * 8, pos.y + 1.2, pos.z + fz * 8);
+    this.roll +=
+      (steer * 0.035 * Math.min(1, Math.abs(speed) / 50) - this.roll) * Math.min(1, dt * 5);
+    cam.rotateZ(this.roll);
     const fov = this.baseFov + Math.min(1, Math.max(0, speed) / 95) * 12 + boost * 8;
     this.setFov(fov, dt);
   }

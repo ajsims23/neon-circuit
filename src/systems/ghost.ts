@@ -1,7 +1,7 @@
 import { GHOST_HZ } from '../config';
 import { wrapAngle } from '../core/math';
 
-/** A recorded lap: flat [x, z, heading, ...] sampled at GHOST_HZ. */
+/** A recorded lap: flat [x, y, z, heading, ...] sampled at GHOST_HZ. */
 export interface GhostLap {
   trackId: string;
   time: number;
@@ -10,9 +10,12 @@ export interface GhostLap {
 
 export interface Pose {
   x: number;
+  y: number;
   z: number;
   h: number;
 }
+
+const STRIDE = 4;
 
 export class GhostRecorder {
   private frames: number[] = [];
@@ -22,9 +25,9 @@ export class GhostRecorder {
   }
 
   /** Records a frame whenever lap time passes the next sampling tick. */
-  record(lapTime: number, x: number, z: number, h: number): void {
-    while (this.frames.length / 3 <= lapTime * GHOST_HZ) {
-      this.frames.push(round(x), round(z), round(h, 1000));
+  record(lapTime: number, x: number, y: number, z: number, h: number): void {
+    while (this.frames.length / STRIDE <= lapTime * GHOST_HZ) {
+      this.frames.push(round(x), round(y), round(z), round(h, 1000));
     }
   }
 
@@ -39,15 +42,16 @@ const round = (v: number, s = 100) => Math.round(v * s) / s;
 export function ghostPose(lap: GhostLap, t: number, out: Pose): Pose | null {
   const f = t * GHOST_HZ;
   const i = Math.floor(f);
-  const n = lap.frames.length / 3;
+  const n = lap.frames.length / STRIDE;
   if (i < 0 || i + 1 >= n) return null;
-  const a = i * 3;
-  const b = a + 3;
+  const a = i * STRIDE;
+  const b = a + STRIDE;
   const k = f - i;
   const F = lap.frames;
   out.x = F[a] + (F[b] - F[a]) * k;
-  out.z = F[a + 1] + (F[b + 1] - F[a + 1]) * k;
-  out.h = F[a + 2] + wrapAngle(F[b + 2] - F[a + 2]) * k;
+  out.y = F[a + 1] + (F[b + 1] - F[a + 1]) * k;
+  out.z = F[a + 2] + (F[b + 2] - F[a + 2]) * k;
+  out.h = F[a + 3] + wrapAngle(F[b + 3] - F[a + 3]) * k;
   return out;
 }
 
@@ -58,7 +62,7 @@ export function isGhostLap(v: unknown, trackId: string): v is GhostLap {
     g.trackId === trackId &&
     typeof g.time === 'number' &&
     Array.isArray(g.frames) &&
-    g.frames.length % 3 === 0 &&
+    g.frames.length % STRIDE === 0 &&
     g.frames.every((n) => typeof n === 'number' && Number.isFinite(n))
   );
 }

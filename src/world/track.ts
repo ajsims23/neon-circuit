@@ -1,4 +1,8 @@
 import { CatmullRomCurve3, Vector3 } from 'three';
+import type { TrackDef } from './tracks';
+
+/** Target spacing between samples, in world units. */
+export const SAMPLE_SPACING = 2.4;
 
 /**
  * A closed racing line sampled at equal arc-length steps.
@@ -11,30 +15,50 @@ export class Track {
   readonly normals: Vector3[] = [];
   /** Turn angle (radians) over the next 25 samples: how hard the upcoming corner is. */
   readonly curvature: number[] = [];
+  /** Height gradient per sample (rise / step), used to pitch the cars. */
+  readonly slope: number[] = [];
   readonly length: number;
   readonly step: number;
+  readonly count: number;
+  readonly maxHeight: number;
 
-  constructor(
-    radii: readonly number[],
-    readonly count: number,
-    xStretch = 1,
-  ) {
+  constructor(readonly def: TrackDef) {
+    const { radii, stretch, rotate, elevation } = def;
+    const cr = Math.cos(rotate);
+    const sr = Math.sin(rotate);
     const control = radii.map((r, i) => {
       const a = (i / radii.length) * Math.PI * 2;
-      return new Vector3(Math.cos(a) * r * xStretch, 0, Math.sin(a) * r);
+      const x = Math.cos(a) * r * stretch;
+      const z = Math.sin(a) * r;
+      return new Vector3(x * cr - z * sr, 0, x * sr + z * cr);
     });
     const curve = new CatmullRomCurve3(control, true, 'centripetal');
-    this.length = curve.getLength();
-    this.step = this.length / count;
-    const pts = curve.getSpacedPoints(count);
-    for (let i = 0; i < count; i++) {
-      this.points.push(pts[i].clone());
-      const t = curve.getTangentAt(i / count);
+    const length = curve.getLength();
+    this.count = Math.max(200, Math.round(length / SAMPLE_SPACING));
+    this.length = length;
+    this.step = length / this.count;
+    const pts = curve.getSpacedPoints(this.count);
+    const N = this.count;
+    let maxH = 0;
+    for (let i = 0; i < N; i++) {
+      const p = pts[i].clone();
+      const f = i / N;
+      p.y =
+        elevation.amp * (0.5 - 0.5 * Math.cos(f * Math.PI * 2 * elevation.waves + elevation.phase));
+      maxH = Math.max(maxH, p.y);
+      this.points.push(p);
+      const t = curve.getTangentAt(f);
+      t.y = 0;
+      t.normalize();
       this.tangents.push(t);
-      this.normals.push(new Vector3(-t.z, 0, t.x).normalize());
+      this.normals.push(new Vector3(-t.z, 0, t.x));
     }
-    for (let i = 0; i < count; i++) {
-      this.curvature.push(this.tangents[i].angleTo(this.tangents[(i + 25) % count]));
+    this.maxHeight = maxH;
+    for (let i = 0; i < N; i++) {
+      this.curvature.push(this.tangents[i].angleTo(this.tangents[(i + 25) % N]));
+      const a = this.points[(i - 1 + N) % N].y;
+      const b = this.points[(i + 1) % N].y;
+      this.slope.push((b - a) / (2 * this.step));
     }
   }
 
@@ -62,6 +86,16 @@ export class Track {
     const t0 = this.tangents[k0];
     const t1 = this.tangents[k1];
     return Math.atan2(t0.x * (1 - f) + t1.x * f, t0.z * (1 - f) + t1.z * f);
+  }
+
+  /** Road height under a point near sample `i`, interpolated along the track. */
+  heightNear(i: number, x: number, z: number): number {
+    const p = this.points[i];
+    const t = this.tangents[i];
+    const along = ((x - p.x) * t.x + (z - p.z) * t.z) / this.step;
+    const j = along >= 0 ? (i + 1) % this.count : (i - 1 + this.count) % this.count;
+    const k = Math.min(1, Math.abs(along));
+    return p.y + (this.points[j].y - p.y) * k;
   }
 
   /** Local search for the nearest sample around a previous index (cheap, frame-coherent). */
@@ -109,5 +143,10 @@ export class Track {
       maxZ = Math.max(maxZ, p.z);
     }
     return { minX, maxX, minZ, maxZ };
+  }
+
+  /** Fastest physically possible lap (at boost speed on the centre line), for score sanity checks. */
+  minLapSeconds(boostSpeed: number): number {
+    return this.length / boostSpeed;
   }
 }

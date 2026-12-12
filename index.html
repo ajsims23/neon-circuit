@@ -33,6 +33,7 @@
 
     <div id="hud" class="hud" hidden>
       <div class="hud-card">
+        <div class="hud-track" id="hud-track"></div>
         <div class="hud-label">Lap</div>
         <div class="hud-big"><span id="hud-lap">1</span><small id="hud-laps">/3</small></div>
         <div class="hud-label">Time</div>
@@ -77,12 +78,30 @@
 
     <section id="menu" class="screen" aria-labelledby="menu-title">
       <div class="panel">
+        <p class="kicker">A light-racing championship</p>
         <h1 id="menu-title">Neon Circuit</h1>
         <p class="lede">
-          Three laps, three rivals, one glowing city. Drift to charge boost, spend it on the
-          straights.
+          Six worlds. Three rivals. One championship. Drift to charge your boost and leave a wall of
+          light behind you.
         </p>
-        <button id="btn-start" class="cta" type="button" disabled>Loading…</button>
+        <label class="name-field">
+          <span>Driver name</span>
+          <input
+            id="name"
+            type="text"
+            maxlength="16"
+            autocomplete="nickname"
+            spellcheck="false"
+            placeholder="Your racing name"
+          />
+        </label>
+        <div class="stack">
+          <button id="btn-season" class="cta" type="button" disabled>Loading…</button>
+          <div class="stack row tight">
+            <button id="btn-quick" class="ghost-btn" type="button">Quick race</button>
+            <button id="btn-board" class="ghost-btn" type="button">Leaderboard</button>
+          </div>
+        </div>
         <div class="settings">
           <div class="setting">
             <span>Difficulty</span>
@@ -97,7 +116,7 @@
             <div class="seg" data-setting="quality" role="radiogroup" aria-label="Graphics quality">
               <button type="button" data-value="low">Low</button>
               <button type="button" data-value="medium">Medium</button>
-              <button type="button" data-value="high">High</button>
+              <button type="button" data-value="high">Ultra</button>
             </div>
           </div>
           <div class="setting">
@@ -116,7 +135,46 @@
           <b>W A S D</b> or <b>arrows</b> drive · <b>Space</b> boost · <b>Shift</b> drift ·
           <b>Esc</b> pause · gamepads work too
         </p>
-        <p class="best" id="menu-best"></p>
+        <p class="status" id="menu-online"></p>
+      </div>
+    </section>
+
+    <section id="tracks" class="screen" hidden aria-labelledby="tracks-title">
+      <div class="panel wide">
+        <h2 id="tracks-title">Choose a circuit</h2>
+        <div class="cards" id="track-list"></div>
+        <button class="ghost-btn" type="button" data-back>Back</button>
+      </div>
+    </section>
+
+    <section id="season" class="screen" hidden aria-labelledby="season-title">
+      <div class="panel wide">
+        <p class="kicker" id="season-kicker">Championship</p>
+        <h2 id="season-title">Round 1 of 6</h2>
+        <div class="season-grid">
+          <div class="next-card" id="season-next"></div>
+          <ol class="standings" id="season-table"></ol>
+        </div>
+        <div class="calendar" id="season-calendar"></div>
+        <div class="stack row">
+          <button id="btn-season-race" class="cta" type="button">Race</button>
+          <button id="btn-season-reset" class="ghost-btn" type="button">New season</button>
+          <button class="ghost-btn" type="button" data-back>Back</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="board" class="screen" hidden aria-labelledby="board-title">
+      <div class="panel wide">
+        <h2 id="board-title">Leaderboard</h2>
+        <div class="chips" id="board-tracks" role="tablist" aria-label="Circuit"></div>
+        <div class="seg two" id="board-kind" role="radiogroup" aria-label="Record type">
+          <button type="button" data-kind="lap" aria-checked="true">Fastest lap</button>
+          <button type="button" data-kind="race" aria-checked="false">Fastest race</button>
+        </div>
+        <ol class="standings board" id="board-list"></ol>
+        <p class="status" id="board-status"></p>
+        <button class="ghost-btn" type="button" data-back>Back</button>
       </div>
     </section>
 
@@ -134,7 +192,7 @@
             <div class="seg" data-setting="quality" role="radiogroup" aria-label="Graphics quality">
               <button type="button" data-value="low">Low</button>
               <button type="button" data-value="medium">Medium</button>
-              <button type="button" data-value="high">High</button>
+              <button type="button" data-value="high">Ultra</button>
             </div>
           </div>
           <div class="setting">
@@ -154,12 +212,14 @@
 
     <section id="results" class="screen" hidden aria-labelledby="results-title">
       <div class="panel">
+        <p class="kicker" id="results-kicker"></p>
         <h2 id="results-title">You won!</h2>
         <p class="lede" id="results-sub"></p>
         <ol class="standings" id="results-rows"></ol>
         <div class="laps" id="results-laps"></div>
+        <p class="status" id="results-online"></p>
         <div class="stack row">
-          <button id="btn-again" class="cta" type="button">Race again</button>
+          <button id="btn-next" class="cta" type="button">Race again</button>
           <button id="btn-menu" class="ghost-btn" type="button">Main menu</button>
         </div>
       </div>

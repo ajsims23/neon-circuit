@@ -39,14 +39,23 @@ export class PlayerCar {
   drifting = false;
   /** Impact strength from the last wall contact this frame (0 when clean). */
   wallHit = 0;
+  /** Which barrier was hit: -1 / 1 along the track normal, 0 for none. */
+  wallSide = 0;
+  /** Nose-down pitch in radians, from the road gradient. */
+  pitch = 0;
 
-  constructor(private readonly track: Track) {}
+  constructor(private track: Track) {}
+
+  setTrack(track: Track): void {
+    this.track = track;
+  }
 
   reset(u: number, lane: number): void {
     this.heading = this.velHeading = this.track.sample(u, lane, this.pos);
     this.idx = this.track.index(u);
     this.progress = Math.floor(u);
-    this.speed = this.steer = this.slip = this.wallHit = 0;
+    this.speed = this.steer = this.slip = this.wallHit = this.wallSide = 0;
+    this.pitch = -Math.atan(this.track.slope[this.idx]);
     this.boost = 1;
     this.boosting = this.drifting = false;
   }
@@ -113,6 +122,7 @@ export class PlayerCar {
     this.progress += T.delta(this.idx, k);
     this.idx = k;
     this.wallHit = 0;
+    this.wallSide = 0;
     const lat = T.lateral(k, this.pos.x, this.pos.z);
     if (Math.abs(lat) > WALL_LIMIT) {
       const n = T.normals[k];
@@ -120,6 +130,7 @@ export class PlayerCar {
       this.pos.x -= n.x * over;
       this.pos.z -= n.z * over;
       this.wallHit = Math.min(1, Math.abs(this.speed) / 60);
+      this.wallSide = Math.sign(lat);
       this.speed *= 1 - Math.min(0.5, 3 * dt);
       const th = T.headingAt(k);
       const df = wrapAngle(th - this.heading);
@@ -128,5 +139,7 @@ export class PlayerCar {
         this.velHeading += wrapAngle(th - this.velHeading) * Math.min(1, dt * 4);
       }
     }
+    this.pos.y = T.heightNear(k, this.pos.x, this.pos.z);
+    this.pitch = -Math.atan(T.slope[k]);
   }
 }

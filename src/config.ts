@@ -1,9 +1,7 @@
 /** Central tuning for Neon Circuit. Every gameplay number lives here. */
 
-export const TRACK_ID = 'circuit-1-v1';
-export const TRACK_SAMPLES = 800;
-export const TRACK_RADII = [300, 340, 250, 330, 290, 210, 280, 350, 260, 300, 240, 320];
-export const TRACK_X_STRETCH = 1.25;
+/** Bump when physics or track geometry changes so old ghosts and records are not compared. */
+export const DATA_VERSION = 'v2';
 
 export const ROAD_WIDTH = 16;
 export const HALF_WIDTH = ROAD_WIDTH / 2;
@@ -34,11 +32,14 @@ export const PLAYER = {
 } as const;
 
 export const RACERS = [
-  { name: 'You', color: 0x29f0ff },
-  { name: 'Vega', color: 0xff2bd6 },
-  { name: 'Nova', color: 0xffd400 },
-  { name: 'Kite', color: 0x7cff4f },
+  { name: 'You', color: 0x2ff3ff },
+  { name: 'Vega', color: 0xff7a1a },
+  { name: 'Nyx', color: 0xff2bd6 },
+  { name: 'Kade', color: 0xb6ff3a },
 ] as const;
+
+/** Championship points for 1st to 4th, Formula One style. */
+export const POINTS = [25, 18, 15, 12] as const;
 
 /** Grid slots: [progress offset in samples, lane offset, base pace]. Player takes the last slot. */
 export const GRID = [
@@ -56,9 +57,33 @@ export const DIFFICULTY = {
 export type Difficulty = keyof typeof DIFFICULTY;
 
 export const QUALITY = {
-  low: { label: 'Low', pixelRatio: 1, bloom: false, samples: 0, buildings: 140 },
-  medium: { label: 'Medium', pixelRatio: 1.25, bloom: true, samples: 2, buildings: 200 },
-  high: { label: 'High', pixelRatio: 2, bloom: true, samples: 4, buildings: 260 },
+  low: {
+    label: 'Low',
+    pixelRatio: 1,
+    bloom: false,
+    post: false,
+    samples: 0,
+    city: 0.5,
+    trails: false,
+  },
+  medium: {
+    label: 'Medium',
+    pixelRatio: 1.25,
+    bloom: true,
+    post: false,
+    samples: 2,
+    city: 0.75,
+    trails: true,
+  },
+  high: {
+    label: 'High',
+    pixelRatio: 2,
+    bloom: true,
+    post: true,
+    samples: 4,
+    city: 1,
+    trails: true,
+  },
 } as const;
 export type Quality = keyof typeof QUALITY;
 
