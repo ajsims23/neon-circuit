@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Neon Circuit — synthwave 3D racer</title>
+    <meta
+      name="description"
+      content="Race a glowing car against three rivals through a synthwave city. A 3D arcade racer that runs in your browser on phone and desktop."
+    />
+    <meta name="theme-color" content="#0b0220" />
+    <meta property="og:title" content="Neon Circuit" />
+    <meta
+      property="og:description"
+      content="A synthwave 3D arcade racer that runs in your browser."
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Exo+2:wght@400;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <canvas id="scene" aria-label="Race view"></canvas>
+
+    <div id="hud" class="hud" hidden>
+      <div class="hud-card">
+        <div class="hud-label">Lap</div>
+        <div class="hud-big"><span id="hud-lap">1</span><small id="hud-laps">/3</small></div>
+        <div class="hud-label">Time</div>
+        <div class="hud-mid" id="hud-time">0:00.00</div>
+        <div class="hud-label">Best lap</div>
+        <div class="hud-small" id="hud-best">none yet</div>
+      </div>
+      <div class="hud-center">
+        <div class="hud-pos">
+          <span id="hud-rank">4</span><sup id="hud-suffix">th</sup><small>/4</small>
+        </div>
+        <div id="hud-flash" class="hud-flash" aria-live="polite"></div>
+      </div>
+      <div class="hud-right">
+        <canvas id="hud-map" width="240" height="240" aria-label="Track map"></canvas>
+        <button id="hud-pause" class="pill" type="button">Pause</button>
+      </div>
+      <div class="hud-speed">
+        <div><span id="hud-kmh">0</span><small> km/h</small></div>
+        <div class="boost-bar"><i id="hud-boost"></i></div>
+        <div class="hud-label" id="hud-boost-label">Boost</div>
+      </div>
+    </div>
+
+    <div id="countdown" class="countdown" aria-live="assertive"></div>
+
+    <div id="touch" class="touch">
+      <div class="touch-group">
+        <button type="button" data-action="left" aria-label="Steer left">
+          <svg viewBox="0 0 24 24"><path d="M16 4 6 12l10 8z" /></svg>
+        </button>
+        <button type="button" data-action="right" aria-label="Steer right">
+          <svg viewBox="0 0 24 24"><path d="m8 4 10 8-10 8z" /></svg>
+        </button>
+      </div>
+      <div class="touch-group">
+        <button type="button" data-action="brake" class="t-brake">Brake</button>
+        <button type="button" data-action="drift" class="t-drift">Drift</button>
+        <button type="button" data-action="boost" class="t-boost">Boost</button>
+      </div>
+    </div>
+
+    <section id="menu" class="screen" aria-labelledby="menu-title">
+      <div class="panel">
+        <h1 id="menu-title">Neon Circuit</h1>
+        <p class="lede">
+          Three laps, three rivals, one glowing city. Drift to charge boost, spend it on the
+          straights.
+        </p>
+        <button id="btn-start" class="cta" type="button" disabled>Loading…</button>
+        <div class="settings">
+          <div class="setting">
+            <span>Difficulty</span>
+            <div class="seg" data-setting="difficulty" role="radiogroup" aria-label="Difficulty">
+              <button type="button" data-value="easy">Easy</button>
+              <button type="button" data-value="normal">Normal</button>
+              <button type="button" data-value="hard">Hard</button>
+            </div>
+          </div>
+          <div class="setting">
+            <span>Graphics</span>
+            <div class="seg" data-setting="quality" role="radiogroup" aria-label="Graphics quality">
+              <button type="button" data-value="low">Low</button>
+              <button type="button" data-value="medium">Medium</button>
+              <button type="button" data-value="high">High</button>
+            </div>
+          </div>
+          <div class="setting">
+            <span>Options</span>
+            <div class="toggles">
+              <button type="button" class="toggle" data-toggle="sound" aria-pressed="true">
+                Sound
+              </button>
+              <button type="button" class="toggle" data-toggle="ghost" aria-pressed="true">
+                Ghost lap
+              </button>
+            </div>
+          </div>
+        </div>
+        <p class="keys" id="menu-keys">
+          <b>W A S D</b> or <b>arrows</b> drive · <b>Space</b> boost · <b>Shift</b> drift ·
+          <b>Esc</b> pause · gamepads work too
+        </p>
+        <p class="best" id="menu-best"></p>
+      </div>
+    </section>
+
+    <section id="pause" class="screen" hidden aria-labelledby="pause-title">
+      <div class="panel">
+        <h2 id="pause-title">Paused</h2>
+        <div class="stack">
+          <button id="btn-resume" class="cta" type="button">Resume</button>
+          <button id="btn-restart" class="ghost-btn" type="button">Restart race</button>
+          <button id="btn-quit" class="ghost-btn" type="button">Main menu</button>
+        </div>
+        <div class="settings compact">
+          <div class="setting">
+            <span>Graphics</span>
+            <div class="seg" data-setting="quality" role="radiogroup" aria-label="Graphics quality">
+              <button type="button" data-value="low">Low</button>
+              <button type="button" data-value="medium">Medium</button>
+              <button type="button" data-value="high">High</button>
+            </div>
+          </div>
+          <div class="setting">
+            <span>Options</span>
+            <div class="toggles">
+              <button type="button" class="toggle" data-toggle="sound" aria-pressed="true">
+                Sound
+              </button>
+              <button type="button" class="toggle" data-toggle="ghost" aria-pressed="true">
+                Ghost lap
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="results" class="screen" hidden aria-labelledby="results-title">
+      <div class="panel">
+        <h2 id="results-title">You won!</h2>
+        <p class="lede" id="results-sub"></p>
+        <ol class="standings" id="results-rows"></ol>
+        <div class="laps" id="results-laps"></div>
+        <div class="stack row">
+          <button id="btn-again" class="cta" type="button">Race again</button>
+          <button id="btn-menu" class="ghost-btn" type="button">Main menu</button>
+        </div>
+      </div>
+    </section>
+
+    <noscript><p class="noscript">Neon Circuit needs JavaScript and WebGL to run.</p></noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

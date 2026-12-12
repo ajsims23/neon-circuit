@@ -1,0 +1,31 @@
+{
+  "name": "neon-circuit",
+  "version": "1.0.0",
+  "description": "A synthwave 3D arcade racer for the browser, built with Three.js, TypeScript and Vite.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "author": "Ajay Manuel",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "format": "prettier --write ."
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "prettier": "^3.6.0",
+    "typescript": "^5.9.0",
+    "vite": "^7.1.0",
+    "vitest": "^3.2.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
